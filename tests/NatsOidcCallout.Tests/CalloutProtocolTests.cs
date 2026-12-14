@@ -6,7 +6,7 @@ using NATS.Jwt.Models;
 using NATS.NKeys;
 using Xunit;
 
-namespace EntraAuthCallout.Tests;
+namespace NatsOidcCallout.Tests;
 
 public sealed class CalloutProtocolTests : IDisposable
 {
@@ -92,8 +92,8 @@ public sealed class CalloutProtocolTests : IDisposable
     }
 
     private CalloutProtocol CreateProtocol() => new(_encryptionKey,
-        new EntraAuthorizer(_tokens.CreateValidator(), Options.Create(AuthenticationTests.CreateOptions()),
-            _signingKey, NullLogger<EntraAuthorizer>.Instance));
+        new NatsAuthorizer(_tokens.CreateValidator(), Options.Create(AuthenticationTests.CreateOptions()),
+            _signingKey, NullLogger<NatsAuthorizer>.Instance));
 
     private NatsAuthorizationRequestClaims CreateRequest(string token)
     {

@@ -3,10 +3,10 @@ using NATS.Client.Core;
 using NATS.Jwt;
 using NATS.NKeys;
 
-namespace EntraAuthCallout;
+namespace NatsOidcCallout;
 
 public sealed class CalloutWorker(
-    EntraTokenValidator validator,
+    OidcTokenValidator validator,
     IOptions<CalloutOptions> options,
     ILoggerFactory loggerFactory,
     ILogger<CalloutWorker> logger) : BackgroundService
@@ -23,18 +23,18 @@ public sealed class CalloutWorker(
         await using var connection = new NatsConnection(new NatsOpts
         {
             Url = settings.Url,
-            Name = "entra-auth-callout",
+            Name = "nats-oidc-callout",
             LoggerFactory = loggerFactory,
             AuthOpts = new NatsAuthOpts { Username = settings.Username, Password = settings.Password },
         });
-        var authorizer = new EntraAuthorizer(validator, options, signingKey,
-            loggerFactory.CreateLogger<EntraAuthorizer>());
+        var authorizer = new NatsAuthorizer(validator, options, signingKey,
+            loggerFactory.CreateLogger<NatsAuthorizer>());
         var protocol = new CalloutProtocol(encryptionKey, authorizer);
         await connection.ConnectAsync();
         await using var subscription = await connection.SubscribeCoreAsync<byte[]>(
-            "$SYS.REQ.USER.AUTH", queueGroup: "entra-auth-callout", cancellationToken: stoppingToken);
+            "$SYS.REQ.USER.AUTH", queueGroup: "nats-oidc-callout", cancellationToken: stoppingToken);
         await connection.PingAsync(stoppingToken);
-        logger.LogInformation("Entra auth callout is ready for account {Account}.", settings.TargetAccount);
+        logger.LogInformation("OIDC auth callout is ready for account {Account}.", settings.TargetAccount);
         try
         {
             await foreach (var message in subscription.Msgs.ReadAllAsync(stoppingToken))
@@ -63,7 +63,7 @@ public sealed class CalloutWorker(
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            logger.LogInformation("Stopping Entra auth callout.");
+            logger.LogInformation("Stopping OIDC auth callout.");
         }
     }
 }

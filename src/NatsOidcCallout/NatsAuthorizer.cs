@@ -4,15 +4,15 @@ using NATS.Jwt;
 using NATS.Jwt.Models;
 using NATS.NKeys;
 
-namespace EntraAuthCallout;
+namespace NatsOidcCallout;
 
 public sealed record AuthorizationResult(string Token, int ErrorCode = 0, string ErrorMessage = "");
 
-public sealed class EntraAuthorizer(
-    EntraTokenValidator validator,
+public sealed class NatsAuthorizer(
+    OidcTokenValidator validator,
     IOptions<CalloutOptions> options,
     KeyPair signingKey,
-    ILogger<EntraAuthorizer> logger)
+    ILogger<NatsAuthorizer> logger)
 {
     private readonly CalloutOptions _options = options.Value;
 
@@ -28,7 +28,7 @@ public sealed class EntraAuthorizer(
         }
         catch (SecurityTokenException)
         {
-            logger.LogInformation("Authorization denied: invalid Entra access token.");
+            logger.LogInformation("Authorization denied: invalid access token.");
             return Denied();
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException)
@@ -46,7 +46,7 @@ public sealed class EntraAuthorizer(
             .Where(_options.Roles.ContainsKey).Select(role => _options.Roles[role]).ToArray();
         if (permissions.Length == 0)
         {
-            logger.LogInformation("Authorization denied: no mapped app role.");
+            logger.LogInformation("Authorization denied: no mapped role.");
             return Denied();
         }
 
@@ -60,7 +60,7 @@ public sealed class EntraAuthorizer(
         }
 
         var user = NatsJwt.NewUserClaims(request.UserNKey);
-        user.Name = identity.ObjectId;
+        user.Name = identity.Subject;
         user.Audience = _options.TargetAccount;
         user.Expires = expires;
         user.User.Pub = CreatePermission(permissions.SelectMany(p => p.Publish));

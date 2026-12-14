@@ -1,46 +1,110 @@
-# Entra ID NATS auth callout
+# NATS OIDC auth callout
 
-.NET 10 worker for **server-config (non-operator)** NATS auth callout. A small local
-handler implements the callout exchange directly with `NATS.Client.Core`.
-`NATS.Jwt` and `NATS.NKeys` provide JWT signature verification/signing and X25519
-encryption; no custom cryptographic implementation or Synadia dependency is used.
+.NET 10 worker for **server-config (non-operator)** NATS auth callout that
+authenticates clients with **OpenID Connect / OAuth 2.0 JWT access tokens** from any
+standards-compliant identity provider (Microsoft Entra ID, Keycloak, Auth0, Okta,
+Zitadel, Authentik, Google, ...). A small local handler implements the callout
+exchange directly with `NATS.Client.Core`. `NATS.Jwt` and `NATS.NKeys` provide JWT
+signature verification/signing and X25519 encryption; no custom cryptographic
+implementation or Synadia dependency is used.
 
-The worker validates single-tenant Microsoft Entra ID **v2 access tokens** against
-tenant-specific HTTPS OIDC discovery/signing keys. It checks RS256 signatures,
-issuer, exact audience, tenant, version, expiry, not-before, and object ID. Signing
-metadata is cached by IdentityModel and refreshed periodically/on unknown keys.
-Invalid tokens, metadata failures, timeouts, and unmatched roles are denied.
-Tokens and signing seeds are not logged by application code.
+The worker loads the provider's HTTPS OIDC discovery document and signing keys
+(JWKS), then validates each token's signature (asymmetric algorithms only), issuer,
+exact audience, expiry and not-before, plus any configured token type, required
+claims and subject claim. Signing metadata is cached by IdentityModel and refreshed
+periodically/on unknown keys. Invalid tokens, metadata failures, timeouts, and
+unmatched roles are denied. Tokens and signing seeds are not logged by application code.
 
-Matched app roles grant the union of their configured publish/subscribe subjects.
+Matched roles grant the union of their configured publish/subscribe subjects.
 Role matching is case-sensitive. An empty permission direction explicitly denies
 all subjects (an empty NATS allow list alone would mean unrestricted access).
 Clients always enter one configured application account, never the isolated auth
 account. NATS user JWT expiry is the earlier of access-token expiry and
 `MaxSessionSeconds`; the server disconnects expired sessions.
 
-## 1. Configure Entra
+Opaque (non-JWT) access tokens, token introspection, and JWE-encrypted tokens are
+not supported; configure your provider to issue signed JWT access tokens for the
+NATS API/audience.
 
-1. Register a **single-tenant API application** for NATS. Configure its access token
-   version as 2 (`api.requestedAccessTokenVersion` in the application manifest).
-2. Define app roles such as `Nats.Publisher` and `Nats.Subscriber`, with allowed
-   member types appropriate to your clients. Assign these roles to users/groups
-   or calling service principals. The token must contain a mapped `roles` value;
-   scopes alone do not grant NATS permissions.
-3. For daemon/client-credentials clients, add the **`idtyp` optional claim to access
-   tokens** in the API app manifest. Application access tokens must contain
-   `idtyp: app`. Delegated access tokens must contain a non-empty `scp` claim.
-   This distinguishes supported access tokens from ID tokens.
-4. Set `Entra:TenantId` to the directory GUID and `Entra:Audience` to the API's
-   application/client GUID (the exact `aud` expected in its v2 access tokens).
-   Do not use Microsoft Graph's audience or accept tokens for unrelated APIs.
-5. Clients obtain access tokens using MSAL/Azure.Identity, normally requesting
-   `api://<api-client-id>/.default` for client credentials, with assigned application
-   permissions and admin consent. Token acquisition belongs to the client; this
-   service does not need an Entra client secret.
+## 1. Configure the identity provider
 
-Only public-cloud, single-tenant v2 tokens are supported. v1 tokens, ID tokens,
-multi-tenant issuers, sovereign clouds, and group-to-role resolution are not supported.
+Register an API/resource for NATS in your provider so access tokens carry a
+dedicated audience, and emit the roles/groups/scopes you want to map to NATS
+permissions in the token. Then configure the `Oidc` section:
+
+| Setting | Default | Description |
+|---|---|---|
+| `Authority` | *(required)* | Issuer URL. Discovery is loaded from `{Authority}/.well-known/openid-configuration`. |
+| `MetadataAddress` | derived | Override the discovery document URL. |
+| `RequireHttpsMetadata` | `true` | Only disable for local development providers. |
+| `ValidIssuers` | `[Authority]` | Accepted `iss` values. Compared exactly, including trailing slashes. |
+| `Audiences` | *(required)* | Accepted `aud` values. Compared exactly. |
+| `ValidAlgorithms` | `["RS256"]` | Subset of `RS256/384/512`, `PS256/384/512`, `ES256/384/512`. |
+| `ValidTokenTypes` | `[]` | Accepted JWT `typ` header values, e.g. `["at+jwt"]` (RFC 9068). Empty disables the check. |
+| `SubjectClaim` | `sub` | String claim used as the NATS user name; must be present. |
+| `RolesClaim` | `roles` | Claim mapped to `Callout:Roles`. An exact top-level name is used first (so URL-style names like `https://example.com/roles` work); otherwise it's a dot path into nested objects, e.g. `realm_access.roles`. |
+| `RolesClaimSeparator` | *(none)* | Splits string values, e.g. `" "` to map an OAuth `scope` claim. |
+| `RequiredClaims` | `{}` | Claim → value that must match (or be contained in an array claim). |
+| `RequireAnyClaim` | `[]` | At least one of these claims must be present and non-empty. |
+| `ClockSkewSeconds` | `0` | Allowed clock skew for `exp`/`nbf`, up to 300. |
+
+**Don't accept ID tokens.** Use an audience that ID tokens never carry, and/or
+require an access-token-only signal via `ValidTokenTypes` or `RequireAnyClaim`.
+
+### Provider examples
+
+**Microsoft Entra ID** (single tenant, v2 access tokens). Register an API app with
+`api.requestedAccessTokenVersion: 2`, define app roles (e.g. `Nats.Publisher`) and
+assign them. For client-credentials clients, add the `idtyp` optional claim to access
+tokens. Entra API tokens can carry the client ID as audience, like ID tokens do, so
+`RequireAnyClaim` (`scp` for delegated, `idtyp` for app tokens) rejects ID tokens:
+
+```json
+"Oidc": {
+  "Authority": "https://login.microsoftonline.com/<tenant-guid>/v2.0",
+  "Audiences": [ "<api-client-guid>" ],
+  "SubjectClaim": "oid",
+  "RolesClaim": "roles",
+  "RequiredClaims": { "tid": "<tenant-guid>", "ver": "2.0" },
+  "RequireAnyClaim": [ "scp", "idtyp" ]
+}
+```
+
+Clients request `api://<api-client-guid>/.default` (client credentials) or a
+delegated scope. Use the lower-case tenant GUID in both places.
+
+**Keycloak** (realm roles; add an audience mapper so tokens contain your client):
+
+```json
+"Oidc": {
+  "Authority": "https://keycloak.example.com/realms/<realm>",
+  "Audiences": [ "nats" ],
+  "RolesClaim": "realm_access.roles",
+  "RequiredClaims": { "typ": "Bearer" }
+}
+```
+
+Use `resource_access.<client-id>.roles` for client roles.
+
+**Auth0** (API with RBAC and "Add Permissions in the Access Token" enabled):
+
+```json
+"Oidc": {
+  "Authority": "https://<tenant>.auth0.com/",
+  "Audiences": [ "https://nats.example.com" ],
+  "RolesClaim": "permissions"
+}
+```
+
+Auth0's issuer has a trailing slash, so the `Authority` must too. ID tokens carry the
+client ID as audience, never the API identifier. If you enable the RFC 9068 access
+token profile, also set `"ValidTokenTypes": [ "at+jwt" ]`.
+
+**Scope-based providers** (e.g. Okta custom authorization servers): map scopes with
+`"RolesClaim": "scp"` (array), or `"RolesClaim": "scope", "RolesClaimSeparator": " "`
+for space-delimited strings, and configure `Callout:Roles` keys as scope names.
+
+The service never needs a client secret. Token acquisition belongs to the client.
 
 ## 2. Create NATS keys and configure the server
 
@@ -73,21 +137,22 @@ and inner user JWT are signed with the configured issuer account seed.
 In another shell, set the service settings; use the **same password** as the server:
 
 ```powershell
-$env:Entra__TenantId = "<tenant-guid>"
-$env:Entra__Audience = "<api-client-guid>"
+$env:Oidc__Authority = "<issuer-url>"
+$env:Oidc__Audiences__0 = "<api-audience>"
 $env:Callout__Password = "<same service-only password>"
 $env:Callout__SigningSeedFile = (Resolve-Path .\callout-signing.nk).Path
 $env:Callout__EncryptionSeedFile = (Resolve-Path .\callout-encryption.nk).Path
-dotnet run --project .\src\EntraAuthCallout
+dotnet run --project .\src\NatsOidcCallout
 ```
 
-Edit `src/EntraAuthCallout/appsettings.json` for role subjects and non-secret settings.
-Standard .NET environment overrides use `__`, for example `Callout__Url`.
+Edit `src/NatsOidcCallout/appsettings.json` for provider claims, role subjects and
+non-secret settings. Standard .NET environment overrides use `__` (array items by
+index), for example `Callout__Url` or `Oidc__Audiences__0`.
 `AuthAccount` and `TargetAccount` must match server configuration; `AuthAccount`
 is a guard against accidentally targeting the auth account, not a way to select
 the account of the service's credentials. The server assigns that account.
 
-The worker validates settings and keys, loads Entra discovery, then subscribes to
+The worker validates settings and keys, loads OIDC discovery, then subscribes to
 callouts. Wait for its ready log before connecting application clients. Discovery
 must be reachable at startup; later metadata failures fail authentication closed.
 The configured 5-second validation timeout is below the example server's 10-second
@@ -112,7 +177,7 @@ but an already-issued access token remains usable until its expiry.
 Build from this directory, using Docker with Linux containers (or `podman build`):
 
 ```powershell
-docker build --pull -t entra-auth-callout:local .
+docker build --pull -t nats-oidc-callout:local .
 ```
 
 The multi-stage Dockerfile uses digest-pinned official .NET images and copies only
@@ -134,20 +199,20 @@ Example using the environment variables from the worker setup above, with NATS o
 the container host:
 
 ```powershell
-docker run --rm --name entra-auth-callout `
+docker run --rm --name nats-oidc-callout `
   --read-only `
   --cap-drop=ALL `
   --security-opt=no-new-privileges:true `
   --pids-limit=100 `
   --memory=256m --cpus=1 `
   --add-host=host.docker.internal:host-gateway `
-  --env Entra__TenantId --env Entra__Audience --env Callout__Password `
+  --env Oidc__Authority --env Oidc__Audiences__0 --env Callout__Password `
   --env Callout__Url=nats://host.docker.internal:4222 `
   --env Callout__SigningSeedFile=/run/secrets/signing.nk `
   --env Callout__EncryptionSeedFile=/run/secrets/encryption.nk `
   --mount "type=bind,source=$($env:Callout__SigningSeedFile),target=/run/secrets/signing.nk,readonly" `
   --mount "type=bind,source=$($env:Callout__EncryptionSeedFile),target=/run/secrets/encryption.nk,readonly" `
-  entra-auth-callout:local
+  nats-oidc-callout:local
 ```
 
 The sample NATS config listens only on loopback; a container cannot reach that
@@ -162,14 +227,16 @@ availability externally.
 ## Validation
 
 ```powershell
-dotnet test .\EntraAuthCallout.slnx
+dotnet test .\NatsOidcCallout.slnx
 # Enables the otherwise-skipped encrypted, real-server integration test:
 $env:NATS_SERVER_PATH = (Get-Command nats-server).Source
-dotnet test .\EntraAuthCallout.slnx
+dotnet test .\NatsOidcCallout.slnx
 ```
 
-Tests use locally generated RSA tokens and static test metadata, not a live tenant.
-They cover signature/claim rejection, signing-key rotation, role matching/union,
+Tests use locally generated RSA tokens and static test metadata, not a live provider.
+They cover signature/claim rejection, the Entra preset, generic claim layouts (nested,
+namespaced, and space-delimited roles), required claims, token types, algorithm
+allow-lists, signing-key rotation, role matching/union,
 deny-all permission directions, and expiry caps. The integration test starts and
 stops its own loopback server on an ephemeral port using the supplied server config.
 It verifies encrypted authentication, actual message delivery, denied permissions,
@@ -224,7 +291,7 @@ One-time setup:
 - The callout handler is maintained in this application. It verifies signed server
   requests, requires encrypted traffic, and returns signed, encrypted success or
   denial responses. Malformed requests are logged without payloads and discarded.
-  Replicas use the same `entra-auth-callout` queue group. NATS microservice
+  Replicas use the same `nats-oidc-callout` queue group. NATS microservice
   discovery (`$SRV.*`) is not exposed.
 - Removing the callout framework does not imply a support guarantee for the remaining
   NATS JWT/NKeys packages; review their maintenance/support status for your deployment.
@@ -238,9 +305,9 @@ One-time setup:
   securely. Do not commit credentials, tokens, or real seed files.
 - Keep all application clients outside `AUTH`; do not add application users to
   `auth_users`. Any additional bypass user is a separate authentication path.
-- Synchronize clocks: token validation intentionally uses zero clock skew so a
+- Synchronize clocks: token validation uses zero clock skew by default so a
   session never outlives the validated token. Protect logs and avoid protocol tracing
   that could expose bearer credentials.
 - Service outages deny new connections. For availability, run replicas with the same
   issuer, encryption keys, and policy. Changing configuration requires restarting
-  workers. Capacity/load testing and live-tenant rollout remain deployment checks.
+  workers. Capacity/load testing and live-provider rollout remain deployment checks.

@@ -2,10 +2,10 @@
 !Dockerfile
 !.dockerignore
 !src/
-!src/EntraAuthCallout/
-!src/EntraAuthCallout/**/
-!src/EntraAuthCallout/**/*.cs
-!src/EntraAuthCallout/EntraAuthCallout.csproj
-!src/EntraAuthCallout/appsettings.json
+!src/NatsOidcCallout/
+!src/NatsOidcCallout/**/
+!src/NatsOidcCallout/**/*.cs
+!src/NatsOidcCallout/NatsOidcCallout.csproj
+!src/NatsOidcCallout/appsettings.json
 **/bin/
 **/obj/

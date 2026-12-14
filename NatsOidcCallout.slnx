@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/NatsOidcCallout/NatsOidcCallout.csproj" />
+  <Project Path="tests/NatsOidcCallout.Tests/NatsOidcCallout.Tests.csproj" />
+</Solution>

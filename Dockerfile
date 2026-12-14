@@ -2,11 +2,11 @@ FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:af
 ARG TARGETARCH
 WORKDIR /src
 
-COPY src/EntraAuthCallout/EntraAuthCallout.csproj ./
-RUN dotnet restore EntraAuthCallout.csproj --arch $TARGETARCH
+COPY src/NatsOidcCallout/NatsOidcCallout.csproj ./
+RUN dotnet restore NatsOidcCallout.csproj --arch $TARGETARCH
 
-COPY src/EntraAuthCallout/ ./
-RUN dotnet publish EntraAuthCallout.csproj \
+COPY src/NatsOidcCallout/ ./
+RUN dotnet publish NatsOidcCallout.csproj \
     --configuration Release \
     --arch $TARGETARCH \
     --no-restore \
@@ -26,4 +26,4 @@ ENV DOTNET_EnableDiagnostics=0 \
     
 COPY --from=build --chown=0:0 /out/ ./
 USER $APP_UID
-ENTRYPOINT ["dotnet", "EntraAuthCallout.dll"]
+ENTRYPOINT ["dotnet", "NatsOidcCallout.dll"]

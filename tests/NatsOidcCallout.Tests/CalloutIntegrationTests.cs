@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 using NATS.NKeys;
 using Xunit;
 
-namespace EntraAuthCallout.Tests;
+namespace NatsOidcCallout.Tests;
 
 public sealed class CalloutIntegrationTests
 {
@@ -22,7 +22,7 @@ public sealed class CalloutIntegrationTests
         using var signingKey = KeyPair.CreatePair(PrefixByte.Account);
         using var encryptionKey = KeyPair.CreatePair(PrefixByte.Curve);
         var password = Guid.NewGuid().ToString("N");
-        var secrets = Directory.CreateTempSubdirectory("entra-callout-tests-");
+        var secrets = Directory.CreateTempSubdirectory("oidc-callout-tests-");
         var signingPath = Path.Combine(secrets.FullName, "signing.nk");
         var encryptionPath = Path.Combine(secrets.FullName, "encryption.nk");
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("NATS_SERVER_PATH") ?? "nats-server")
@@ -137,7 +137,7 @@ public sealed class CalloutIntegrationTests
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
             Func<TState, Exception?, string> formatter)
         {
-            if (formatter(state, exception).StartsWith("Entra auth callout is ready", StringComparison.Ordinal))
+            if (formatter(state, exception).StartsWith("OIDC auth callout is ready", StringComparison.Ordinal))
                 Ready.TrySetResult();
         }
     }

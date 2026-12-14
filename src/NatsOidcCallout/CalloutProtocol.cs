@@ -3,9 +3,9 @@ using NATS.Jwt;
 using NATS.Jwt.Models;
 using NATS.NKeys;
 
-namespace EntraAuthCallout;
+namespace NatsOidcCallout;
 
-public sealed class CalloutProtocol(KeyPair encryptionKey, EntraAuthorizer authorizer)
+public sealed class CalloutProtocol(KeyPair encryptionKey, NatsAuthorizer authorizer)
 {
     public async ValueTask<byte[]> ProcessAsync(
         byte[] data, string serverXKey, CancellationToken cancellationToken)

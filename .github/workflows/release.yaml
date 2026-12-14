@@ -47,18 +47,18 @@ jobs:
           echo "NATS_SERVER_PATH=${dir}/${archive}/nats-server" >> "$GITHUB_ENV"
 
       - name: Restore
-        run: dotnet restore EntraAuthCallout.slnx
+        run: dotnet restore NatsOidcCallout.slnx
 
       - name: Verify formatting
-        run: dotnet format EntraAuthCallout.slnx --no-restore --verify-no-changes
+        run: dotnet format NatsOidcCallout.slnx --no-restore --verify-no-changes
 
       - name: Test
-        run: dotnet test EntraAuthCallout.slnx --configuration Release --no-restore --blame-hang-timeout 5min
+        run: dotnet test NatsOidcCallout.slnx --configuration Release --no-restore --blame-hang-timeout 5min
 
       - name: Check for vulnerable packages
         run: |
           set -euo pipefail
-          dotnet list EntraAuthCallout.slnx package --vulnerable --include-transitive | tee vulnerable.txt
+          dotnet list NatsOidcCallout.slnx package --vulnerable --include-transitive | tee vulnerable.txt
           if grep -q 'has the following vulnerable packages' vulnerable.txt; then
             echo "::error::Vulnerable NuGet packages detected"
             exit 1
@@ -155,8 +155,8 @@ jobs:
           sbom: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: |
-            org.opencontainers.image.title=entraid-auth-callout
-            org.opencontainers.image.description=NATS auth callout service validating Microsoft Entra ID tokens
+            org.opencontainers.image.title=nats-oidc-callout
+            org.opencontainers.image.description=NATS auth callout service validating OpenID Connect access tokens
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ needs.version.outputs.sha }}
             org.opencontainers.image.version=${{ needs.version.outputs.version }}
