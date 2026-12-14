@@ -1,0 +1,185 @@
+name: Release
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  # Never cancel a stable release half-way; superseded PR runs can be cancelled.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  NATS_SERVER_VERSION: 2.15.3
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install nats-server for integration tests
+        run: |
+          set -euo pipefail
+          archive="nats-server-v${NATS_SERVER_VERSION}-linux-amd64"
+          base="https://github.com/nats-io/nats-server/releases/download/v${NATS_SERVER_VERSION}"
+          dir="${RUNNER_TEMP}/nats"
+          mkdir -p "$dir" && cd "$dir"
+          curl -fsSLO "${base}/${archive}.tar.gz"
+          curl -fsSLO "${base}/SHA256SUMS"
+          grep " ${archive}.tar.gz\$" SHA256SUMS | sha256sum --check --strict
+          tar -xzf "${archive}.tar.gz"
+          echo "NATS_SERVER_PATH=${dir}/${archive}/nats-server" >> "$GITHUB_ENV"
+
+      - name: Restore
+        run: dotnet restore EntraAuthCallout.slnx
+
+      - name: Verify formatting
+        run: dotnet format EntraAuthCallout.slnx --no-restore --verify-no-changes
+
+      - name: Test
+        run: dotnet test EntraAuthCallout.slnx --configuration Release --no-restore --blame-hang-timeout 5min
+
+      - name: Check for vulnerable packages
+        run: |
+          set -euo pipefail
+          dotnet list EntraAuthCallout.slnx package --vulnerable --include-transitive | tee vulnerable.txt
+          if grep -q 'has the following vulnerable packages' vulnerable.txt; then
+            echo "::error::Vulnerable NuGet packages detected"
+            exit 1
+          fi
+
+  version:
+    name: Determine version
+    needs: test
+    # Stable releases from the default branch; pre-releases only for Renovate PRs from this repository (not forks).
+    if: >-
+      (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch) ||
+      (github.event_name == 'pull_request' &&
+       startsWith(github.head_ref, 'renovate/') &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+      major: ${{ steps.next.outputs.major }}
+      minor: ${{ steps.next.outputs.minor }}
+      prerelease: ${{ github.event_name == 'pull_request' }}
+      sha: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compute next version from Conventional Commits
+        id: next
+        env:
+          PRERELEASE_ID: ${{ github.event_name == 'pull_request' && format('pr.{0}.{1}', github.event.pull_request.number, github.run_number) || '' }}
+        run: bash .github/scripts/next-version.sh
+
+  publish:
+    name: Publish image
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write # create tag + GitHub release
+      packages: write # push to ghcr.io
+      id-token: write # provenance attestation
+      attestations: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      MAJOR: ${{ needs.version.outputs.major }}
+      MINOR: ${{ needs.version.outputs.minor }}
+      PRERELEASE: ${{ needs.version.outputs.prerelease }}
+      SHA: ${{ needs.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+          persist-credentials: false
+
+      - name: Image metadata
+        id: meta
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tags="${image}:${VERSION}"
+          if [[ "$PRERELEASE" != "true" ]]; then
+            tags+=$'\n'"${image}:${MAJOR}.${MINOR}"$'\n'"${image}:${MAJOR}"$'\n'"${image}:latest"
+          fi
+          {
+            echo "image=${image}"
+            echo "tags<<EOF"
+            echo "$tags"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          pull: true
+          provenance: mode=max
+          sbom: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.title=entraid-auth-callout
+            org.opencontainers.image.description=NATS auth callout service validating Microsoft Entra ID tokens
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ needs.version.outputs.sha }}
+            org.opencontainers.image.version=${{ needs.version.outputs.version }}
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.meta.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ steps.meta.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          args=(--repo "$GITHUB_REPOSITORY" --target "$SHA" --title "v${VERSION}" --generate-notes)
+          if [[ "$PRERELEASE" == "true" ]]; then
+            args+=(--prerelease)
+          else
+            args+=(--latest)
+          fi
+          gh release create "v${VERSION}" "${args[@]}" \
+            --notes "Image: \`${IMAGE}:${VERSION}@${DIGEST}\`"
+          echo "Published \`${IMAGE}:${VERSION}@${DIGEST}\`" >> "$GITHUB_STEP_SUMMARY"

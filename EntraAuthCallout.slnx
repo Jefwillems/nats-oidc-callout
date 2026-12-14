@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/EntraAuthCallout/EntraAuthCallout.csproj" />
+  <Project Path="tests/EntraAuthCallout.Tests/EntraAuthCallout.Tests.csproj" />
+</Solution>

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":semanticCommits",
+    "docker:pinDigests",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "prHourlyLimit": 0,
+  "prConcurrentLimit": 10,
+  "packageRules": [
+    {
+      "description": "Runtime dependency and base-image updates ship a patch release",
+      "matchManagers": ["nuget", "dockerfile"],
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
+    },
+    {
+      "description": "Test-only dependencies do not trigger a stable release",
+      "matchManagers": ["nuget"],
+      "matchFileNames": ["tests/**"],
+      "semanticCommitType": "chore"
+    },
+    {
+      "description": "CI tooling does not trigger a stable release",
+      "matchManagers": ["github-actions", "custom.regex"],
+      "semanticCommitType": "ci",
+      "semanticCommitScope": "deps"
+    },
+    {
+      "description": "Keep the .NET SDK and runtime images in sync",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["mcr.microsoft.com/dotnet/**"],
+      "groupName": ".NET container images"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "nats-server used by the integration tests",
+      "managerFilePatterns": ["/^\\.github/workflows/release\\.yaml$/"],
+      "matchStrings": ["NATS_SERVER_VERSION: (?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "nats-io/nats-server",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    }
+  ]
+}
