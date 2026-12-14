@@ -23,6 +23,7 @@ WORKDIR /app
 ENV DOTNET_EnableDiagnostics=0 \
     DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=true
 
+    
 COPY --from=build --chown=0:0 /out/ ./
 USER $APP_UID
 ENTRYPOINT ["dotnet", "EntraAuthCallout.dll"]
