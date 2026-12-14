@@ -1,0 +1,6 @@
+apiVersion: v2
+name: nats-oidc-callout
+description: NATS authorization callout service for OIDC access tokens
+type: application
+version: 0.1.0
+kubeVersion: ">=1.34.0-0"

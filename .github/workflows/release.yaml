@@ -33,6 +33,15 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
+
+      - name: Validate Helm chart
+        run: |
+          helm lint ./helm --strict --values ./helm/ci/test-values.yaml
+          bash ./helm/ci/test-chart.sh
+
       - name: Install nats-server for integration tests
         run: |
           set -euo pipefail

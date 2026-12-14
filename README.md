@@ -148,6 +148,15 @@ dotnet run --project .\src\NatsOidcCallout
 Edit `src/NatsOidcCallout/appsettings.json` for provider claims, role subjects and
 non-secret settings. Standard .NET environment overrides use `__` (array items by
 index), for example `Callout__Url` or `Oidc__Audiences__0`.
+No roles are granted by default; configure at least one, for example:
+
+```json
+"Roles": {
+  "Nats.Publisher": { "Publish": [ "events.>" ], "Subscribe": [] },
+  "Nats.Subscriber": { "Publish": [], "Subscribe": [ "events.>", "_INBOX.>" ] }
+}
+```
+
 `AuthAccount` and `TargetAccount` must match server configuration; `AuthAccount`
 is a guard against accidentally targeting the auth account, not a way to select
 the account of the service's credentials. The server assigns that account.
@@ -224,6 +233,11 @@ integration rather than writing it into an image or checked-in environment file.
 No shell-based health check is included; monitor readiness logs and authentication
 availability externally.
 
+## Kubernetes
+
+See the [Helm chart](helm/README.md) for deploying the worker with an existing
+Kubernetes Secret, OIDC configuration and NATS role mappings.
+
 ## Validation
 
 ```powershell
@@ -247,7 +261,7 @@ of tampered signatures, ciphertext, plaintext requests, and mismatched server cl
 ## CI, releases and dependency updates
 
 [`.github/workflows/release.yaml`](.github/workflows/release.yaml) runs on every pull
-request and on pushes to the default branch. It verifies formatting, runs all tests
+request and on pushes to the default branch. It validates the Helm chart, verifies formatting, runs all tests
 (including the real NATS integration test against a checksum-verified `nats-server`)
 and fails on known-vulnerable NuGet packages.
 

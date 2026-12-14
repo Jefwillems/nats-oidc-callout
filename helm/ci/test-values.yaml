@@ -1,0 +1,23 @@
+image:
+  tag: chart-test
+
+existingSecret:
+  name: nats-oidc-callout
+
+oidc:
+  Authority: https://issuer.example.com
+  Audiences:
+    - nats-api
+  RolesClaim: realm_access.roles
+  RequireHttpsMetadata: true
+  ClockSkewSeconds: 30
+  RequiredClaims:
+    tier: 'premium$(UNTRUSTED)'
+
+callout:
+  Url: tls://nats.example.com:4222
+  Roles:
+    Nats.Publisher:
+      Publish:
+        - events.>
+      Subscribe: []

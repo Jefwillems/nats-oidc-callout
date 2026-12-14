@@ -1,0 +1,45 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/jefwillems/nats-oidc-callout
+  # Required: use an image built after example roles were removed from appsettings.json.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# Existing Secret containing the password and both private NATS seeds.
+existingSecret:
+  name: ""
+  passwordKey: password
+  signingSeedKey: signing.nk
+  encryptionSeedKey: encryption.nk
+
+# These maps become Oidc__... and Callout__... environment variables.
+# Do not put secrets here. See the chart README for provider examples.
+oidc:
+  Authority: ""
+  Audiences: []
+  SubjectClaim: sub
+  RolesClaim: roles
+
+callout:
+  Url: ""
+  Username: auth-callout
+  AuthAccount: AUTH
+  TargetAccount: APP
+  MaxSessionSeconds: 300
+  RequestTimeoutSeconds: 5
+  Roles: {}
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
