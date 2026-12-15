@@ -193,7 +193,7 @@ jobs:
           helm push "${RUNNER_TEMP}/nats-oidc-callout-${VERSION}.tgz" "oci://${registry}"
           echo "reference=oci://${registry}/nats-oidc-callout" >> "$GITHUB_OUTPUT"
 
-      - uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.5
         if: env.PRERELEASE != 'true'
         with:
           version: 1.4.0
