@@ -106,7 +106,7 @@ jobs:
         run: bash .github/scripts/next-version.sh
 
   publish:
-    name: Publish image
+    name: Publish image and chart
     needs: version
     if: needs.version.outputs.version != ''
     runs-on: ubuntu-24.04
@@ -176,11 +176,29 @@ jobs:
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
 
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
+
+      - name: Package and push Helm chart
+        id: chart
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repository="${GITHUB_REPOSITORY,,}"
+          registry="ghcr.io/${repository%%/*}/charts"
+          echo "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          helm package ./helm --version "$VERSION" --app-version "$VERSION" --destination "$RUNNER_TEMP"
+          helm push "${RUNNER_TEMP}/nats-oidc-callout-${VERSION}.tgz" "oci://${registry}"
+          echo "reference=oci://${registry}/nats-oidc-callout" >> "$GITHUB_OUTPUT"
+
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           IMAGE: ${{ steps.meta.outputs.image }}
           DIGEST: ${{ steps.build.outputs.digest }}
+          CHART: ${{ steps.chart.outputs.reference }}
         run: |
           set -euo pipefail
           args=(--repo "$GITHUB_REPOSITORY" --target "$SHA" --title "v${VERSION}" --generate-notes)
@@ -190,5 +208,6 @@ jobs:
             args+=(--latest)
           fi
           gh release create "v${VERSION}" "${args[@]}" \
-            --notes "Image: \`${IMAGE}:${VERSION}@${DIGEST}\`"
+            --notes "$(printf 'Image: `%s:%s@%s`\n\nHelm chart: `%s:%s`' "$IMAGE" "$VERSION" "$DIGEST" "$CHART" "$VERSION")"
           echo "Published \`${IMAGE}:${VERSION}@${DIGEST}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Published Helm chart \`${CHART}:${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"

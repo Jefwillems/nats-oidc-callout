@@ -272,10 +272,13 @@ major. Other types (`chore`, `ci`, `docs`, `test`, ...) don't release.
 
 - **Default branch:** a releasable commit publishes a multi-arch (amd64/arm64) image
   to `ghcr.io/<owner>/<repo>` tagged `X.Y.Z`, `X.Y`, `X` and `latest`, with SBOM,
-  build provenance attestation, and a GitHub release `vX.Y.Z`.
+  build provenance attestation, an OCI Helm chart at
+  `oci://ghcr.io/<owner>/charts/nats-oidc-callout` versioned `X.Y.Z`, and a GitHub
+  release `vX.Y.Z`.
 - **Renovate PRs** (`renovate/*` branches from this repository, never forks): every
-  push publishes a pre-release `X.Y.Z-pr.<pr>.<run>` image and GitHub pre-release
-  built from the PR head commit. Floating tags are never moved by pre-releases.
+  push publishes a pre-release `X.Y.Z-pr.<pr>.<run>` image, Helm chart, and GitHub
+  pre-release built from the PR head commit. Floating tags are never moved by
+  pre-releases.
 
 Verify an image's provenance with
 `gh attestation verify oci://ghcr.io/<owner>/<repo>:<version> --repo <owner>/<repo>`.

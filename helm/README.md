@@ -57,6 +57,14 @@ helm upgrade --install nats-oidc-callout ./helm \
   --namespace nats --values my-values.yaml
 ```
 
+For a published release, install the OCI chart instead, using the same version
+for the chart and `image.tag`:
+
+```sh
+helm upgrade --install nats-oidc-callout oci://ghcr.io/jefwillems/charts/nats-oidc-callout \
+  --version <version> --namespace nats --values my-values.yaml
+```
+
 `oidc` and `callout` accept the application's option names as documented in the
 [main README](../README.md). The chart maps nested values and list indices to .NET
 environment variables, for example `Callout__Roles__Nats.Publisher__Publish__0`.
@@ -123,6 +131,6 @@ pod and a successful Helm rollout do **not** prove that authentication is workin
 monitor the ready log and perform external authentication checks. A failed
 startup exits and Kubernetes restarts the container.
 
-The chart is included in the repository; publishing a chart package is not
-configured. Increment `Chart.yaml`'s chart version for chart changes and select
-the desired compatible image with `image.tag`.
+The release workflow publishes the chart as an OCI artifact with the same version
+as the image, including for Renovate prereleases. Set `image.tag` explicitly to
+that version; the chart does not select an image tag automatically.
