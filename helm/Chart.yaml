@@ -4,3 +4,13 @@ description: NATS authorization callout service for OIDC access tokens
 type: application
 version: 0.1.0
 kubeVersion: ">=1.34.0-0"
+annotations:
+  artifacthub.io/category: security
+  artifacthub.io/links: |
+    - name: source
+      url: https://github.com/Jefwillems/nats-oidc-callout
+    - name: support
+      url: https://github.com/Jefwillems/nats-oidc-callout/issues
+  artifacthub.io/maintainers: |
+    - name: Jefwillems
+      email: jefwillems100@gmail.com
