@@ -280,6 +280,14 @@ major. Other types (`chore`, `ci`, `docs`, `test`, ...) don't release.
   pre-release built from the PR head commit. Floating tags are never moved by
   pre-releases.
 
+Stable releases also publish [`artifacthub-repo.yml`](artifacthub-repo.yml) to the
+chart's OCI repository under the special `artifacthub.io` tag, using Artifact
+Hub's required config and layer media types. This is separate from the chart
+archive and enables the [verified publisher badge](https://artifacthub.io/docs/topics/repositories/#verified-publisher)
+when `repositoryID` matches the repository ID in the Artifact Hub control panel.
+Artifact Hub checks verification the next time it processes the repository.
+Pre-releases do not overwrite this metadata.
+
 Verify an image's provenance with
 `gh attestation verify oci://ghcr.io/<owner>/<repo>:<version> --repo <owner>/<repo>`.
 

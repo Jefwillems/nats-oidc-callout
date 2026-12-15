@@ -193,6 +193,23 @@ jobs:
           helm push "${RUNNER_TEMP}/nats-oidc-callout-${VERSION}.tgz" "oci://${registry}"
           echo "reference=oci://${registry}/nats-oidc-callout" >> "$GITHUB_OUTPUT"
 
+      - uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1
+        if: env.PRERELEASE != 'true'
+        with:
+          version: 1.4.0
+
+      - name: Publish Artifact Hub repository metadata
+        if: env.PRERELEASE != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHART: ${{ steps.chart.outputs.reference }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          oras push "${CHART#oci://}:artifacthub.io" \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml
+
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
